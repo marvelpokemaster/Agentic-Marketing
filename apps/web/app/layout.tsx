@@ -1,8 +1,7 @@
 import "./globals.css";
 import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { SidebarNav } from "@/components/SidebarNav";
 import { PageTransition } from "@/components/PageTransition";
-import { HUDHeader } from "@/components/HUDHeader";
+import { AppShell } from "@/components/AppShell";
 import { getOptionalUser } from "@/lib/auth";
 import { QueryProvider } from "@/lib/providers/QueryProvider";
 
@@ -56,17 +55,9 @@ export default async function RootLayout({
       </head>
       <body className="bg-bg text-foreground font-body min-h-screen antialiased selection:bg-primary/20 selection:text-primary overflow-x-hidden">
         <QueryProvider>
-          <div className="flex min-h-screen">
-            <SidebarNav userEmail={user?.email || null} />
-
-            <div className="flex-1 flex flex-col min-w-0">
-              <HUDHeader />
-
-              <main className="flex-1 min-w-0 flex flex-col">
-                <PageTransition>{children}</PageTransition>
-              </main>
-            </div>
-          </div>
+          <AppShell userEmail={user?.email || null}>
+            <PageTransition>{children}</PageTransition>
+          </AppShell>
         </QueryProvider>
       </body>
     </html>
