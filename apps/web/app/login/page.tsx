@@ -3,12 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import {
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-} from "firebase/auth";
-import { auth } from "@/lib/firebase/client";
+import { supabase } from "@/lib/supabase/client";
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,21 +21,28 @@ const RobotScene = dynamic(() => import("@/components/login/RobotScene"), {
 });
 
 function authErrorMessage(err: unknown): string {
-  if (err && typeof err === "object" && "code" in err) {
-    const code = String((err as { code: unknown }).code);
-    if (
-      code === "auth/invalid-credential" ||
-      code === "auth/wrong-password" ||
-      code === "auth/user-not-found"
-    ) {
+  if (err && typeof err === "object" && "error" in err) {
+    const message = String((err as { error: unknown }).error);
+    if (message.includes("Invalid login credentials")) {
       return "Email or password is incorrect.";
     }
-    if (code === "auth/email-already-in-use") return "An account with this email already exists.";
-    if (code === "auth/weak-password") return "Password must be at least 6 characters.";
-    if (code === "auth/invalid-email") return "Enter a valid email address.";
-    if (code === "auth/too-many-requests") return "Too many attempts. Try again in a moment.";
+    if (message.includes("Email not confirmed")) {
+      return "Please confirm your email address first.";
+    }
+    if (message.includes("User not found")) return "User not found.";
+    if (message.includes("Password sign-in disabled")) {
+      return "Password sign-in is disabled for this project.";
+    }
+    if (message.includes("Email not valid")) return "Enter a valid email address.";
+    if (message.includes("Password should be at least")) {
+      return "Password must be at least 6 characters.";
+    }
   }
-  return err instanceof Error ? err.message : "Authentication failed";
+  if (err && typeof err === "object" && "message" in err) {
+    return String((err as { message: unknown }).message);
+  }
+  if (err instanceof Error) return err.message;
+  return "Authentication failed";
 }
 
 export default function LoginPage() {
@@ -69,23 +71,29 @@ export default function LoginPage() {
     setNotice(null);
     setLoading(true);
     try {
-      const userCredential =
-        mode === "signin"
-          ? await signInWithEmailAndPassword(auth, email, password)
-          : await createUserWithEmailAndPassword(auth, email, password);
+      if (mode === "signin") {
+        // Sign in with email and password
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
 
-      const idToken = await userCredential.user.getIdToken();
+        if (error) throw error;
 
-      // Hit the middleware to set the cookie
-      await fetch("/api/login", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
+        router.push("/products");
+        router.refresh();
+      } else {
+        // Sign up with email and password
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+        });
 
-      router.push("/products");
-      router.refresh();
+        if (error) throw error;
+
+        router.push("/products");
+        router.refresh();
+      }
     } catch (err) {
       setError(authErrorMessage(err));
       setLoading(false);
@@ -100,7 +108,12 @@ export default function LoginPage() {
       return;
     }
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/login`,
+      });
+
+      if (error) throw error;
+
       setNotice("Password reset email sent. Check your inbox.");
     } catch (err) {
       setError(authErrorMessage(err));
