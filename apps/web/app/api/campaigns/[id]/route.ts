@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getServerRepo } from "@/lib/db/repo";
 import { backendClient, BackendClientError } from "@/lib/backend";
+import { executionBackendFor, getSupabaseCampaignState, mirrorSupabaseAssets } from "@/lib/supabase/backend";
 import type { CampaignStatus } from "@/lib/types";
 
 export async function GET(
@@ -20,8 +21,11 @@ export async function GET(
     }
 
     try {
-      // Sync with backend state
-      const backendState = await backendClient.getCampaign(campaignId);
+      // Sync with backend state (Supabase queue or FastAPI, per campaign backend)
+      const useSupabaseBackend = executionBackendFor(localCampaign) === "supabase";
+      const backendState = useSupabaseBackend
+        ? await getSupabaseCampaignState(campaignId)
+        : await backendClient.getCampaign(campaignId);
       
       let shouldUpdate = false;
       let updateData: any = {};
@@ -56,6 +60,13 @@ export async function GET(
               await repo.updateCampaignStatus(campaignId, updateData.status);
           }
           await repo.updateCampaignResults(campaignId, results, (backendState.status as CampaignStatus) || localCampaign.status);
+          if (useSupabaseBackend && backendState.assets?.length) {
+            try {
+              await mirrorSupabaseAssets(repo, localCampaign, backendState.assets);
+            } catch (mirrorErr) {
+              console.warn(`[campaign sync] asset mirror failed for campaign ${campaignId}:`, mirrorErr);
+            }
+          }
           
           // Re-fetch updated document from Firestore repo
           const updatedCampaign = await repo.getCampaign(user.id, campaignId);

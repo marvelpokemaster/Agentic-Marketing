@@ -6,6 +6,7 @@ import json
 import logging
 
 from marketing_agent.capabilities.base import Capability
+from marketing_agent.core.utils.evidence import check_citations, lead_evidence
 from marketing_agent.models.lead import Lead
 from marketing_agent.models.research import SearchCriteria
 from marketing_agent.services.llm.base import LLMService
@@ -21,11 +22,21 @@ naturally; keep it warm, concise, and specific. No placeholders.
 Seller: {company} — sells {product} ({what_they_do})
 Seller location: {location}
 
+Evidence (cite only these ids; do not invent facts, results, staff names,
+customer losses or prior contact):
+{evidence}
+
 Lead:
 {lead}
 
 Return JSON only:
-{{"email": "<subject + body, 80-130 words>", "whatsapp": "<short 2-3 line message>"}}"""
+{{"decision": "draft|manual_review",
+  "email": "<subject + body, 80-130 words>",
+  "whatsapp": "<short 2-3 line message>",
+  "evidence_ids_used": ["E1"],
+  "claims_to_verify": []}}
+
+Use "manual_review" if the evidence is too thin to write a specific message."""
 
 
 def _fallback(lead: Lead, criteria: SearchCriteria, *, image_note: str = "") -> dict:
@@ -127,6 +138,7 @@ class OutreachCapability(Capability):
 
         for lead in state.leads:
             meta = lead.metadata or {}
+            evidence = lead_evidence(lead)
             payload = json.dumps(
                 {
                     k: v
@@ -170,6 +182,7 @@ class OutreachCapability(Capability):
                     product=criteria.product or "our products",
                     what_they_do=state.product_description or "",
                     location=criteria.location or "",
+                    evidence=json.dumps(evidence, indent=2),
                     lead=payload,
                     image_note=image_note,
                 )
@@ -178,13 +191,24 @@ class OutreachCapability(Capability):
 
             result = await self._llm.generate_json(prompt)
 
-            if result and isinstance(result, dict) and result.get("email"):
+            valid_ids = {item["id"] for item in evidence}
+            ok, reasons = check_citations(result, valid_ids)
+            if ok and result.get("email"):
                 outreach = {
                     "email": result.get("email", ""),
                     "whatsapp": result.get("whatsapp", ""),
+                    "evidence_ids": [str(i) for i in result.get("evidence_ids_used", [])],
+                    "source": "llm",
                 }
             else:
+                if result:
+                    logger.info(
+                        "[OutreachCapability] rejected draft for %s: %s",
+                        lead.name,
+                        "; ".join(reasons) or "no email in response",
+                    )
                 outreach = _fallback(lead, criteria, image_note=image_note)
+                outreach["source"] = "fallback"
 
             if image_info:
                 outreach.update(image_info)

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getServerRepo } from "@/lib/db/repo";
 import { backendClient } from "@/lib/backend";
+import { executionBackendFor, startSupabaseCampaign } from "@/lib/supabase/backend";
 
 export async function POST(
   request: Request,
@@ -22,8 +23,17 @@ export async function POST(
     const body = await request.json().catch(() => ({}));
     const forceRefresh = !!body.force_refresh;
 
-    // Trigger research on backend (backend handles setting status to researching or draft)
-    await backendClient.runCampaignResearch(campaignId, forceRefresh);
+    if (executionBackendFor(localCampaign) === "supabase") {
+      const product = await repo.getProduct(user.id, localCampaign.product_id);
+      await startSupabaseCampaign(localCampaign, product, {
+        refresh_type: forceRefresh ? "research" : "none",
+        resume: false,
+      });
+      await repo.updateCampaignStatus(campaignId, "running");
+    } else {
+      // Trigger research on backend (backend handles setting status to researching or draft)
+      await backendClient.runCampaignResearch(campaignId, forceRefresh);
+    }
     
     // Return updated campaign
     const updatedCampaign = await repo.getCampaign(user.id, campaignId);

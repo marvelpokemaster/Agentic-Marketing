@@ -12,6 +12,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 
 from marketing_agent.configs.settings import get_settings
 from marketing_agent.core.utils.phone import clean_phone
@@ -388,8 +389,13 @@ def _merge_enrichment(
     meta = dict(merged.get("metadata") or {})
     meta["website_enriched"] = True
     meta["pages_fetched"] = len(pages)
+    meta["enriched_at"] = datetime.now(timezone.utc).isoformat()
     if extracted.get("email_source"):
         meta["email_source"] = extracted["email_source"]
+    if extracted.get("phone_source"):
+        meta["phone_source"] = extracted["phone_source"]
+    if extracted.get("address_source"):
+        meta["address_source"] = extracted["address_source"]
     if site_meta:
         meta.update(site_meta)
     merged["metadata"] = meta
