@@ -270,9 +270,6 @@ export interface Campaign {
 
   // Legacy / Organic compatibility
   assets: CampaignAsset[];
-
-  // Execution backend override: defaults to Supabase for content campaigns.
-  execution_backend?: "railway" | "supabase";
 }
 
 export interface CurrentUser {

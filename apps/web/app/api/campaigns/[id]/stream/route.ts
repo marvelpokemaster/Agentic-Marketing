@@ -1,15 +1,10 @@
 import { getCurrentUser } from "@/lib/auth";
 import { getServerRepo } from "@/lib/db/repo";
 import { backendClient, BackendClientError } from "@/lib/backend";
-import { executionBackendFor, getSupabaseCampaignState, mirrorSupabaseAssets } from "@/lib/supabase/backend";
 import type { CampaignStatus } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// Vercel caps this function at 300s on Hobby. Close cleanly just before the cap so
-// EventSource reconnects, instead of being cut off mid-stream.
-export const maxDuration = 300;
-const STREAM_HARD_TIMEOUT_MS = 295_000;
 
 const STAGE_KEYS = [
   "planning",
@@ -44,7 +39,6 @@ export async function GET(
       });
     }
 
-    const useSupabaseBackend = executionBackendFor(initialCampaign) === "supabase";
     const encoder = new TextEncoder();
     let intervalId: NodeJS.Timeout | null = null;
     let pingId: NodeJS.Timeout | null = null;
@@ -80,7 +74,7 @@ export async function GET(
           }
         }, 15000);
 
-        // Close cleanly under the platform limit; the client reconnects automatically.
+        // 30 min hard timeout
         timeoutId = setTimeout(() => {
           try {
             controller.enqueue(
@@ -91,7 +85,7 @@ export async function GET(
           } catch {
             cleanup();
           }
-        }, STREAM_HARD_TIMEOUT_MS);
+        }, 30 * 60 * 1000);
 
         const poll = async () => {
           try {
@@ -101,9 +95,7 @@ export async function GET(
 
             // Attempt lightweight backend sync if active
             try {
-              const backendState = useSupabaseBackend
-                ? await getSupabaseCampaignState(campaignId)
-                : await backendClient.getCampaign(campaignId);
+              const backendState = await backendClient.getCampaign(campaignId);
               if (backendState) {
                 let shouldUpdate = false;
                 let results = { ...localCampaign.results } as any;
@@ -126,13 +118,6 @@ export async function GET(
                     results,
                     (backendState.status as CampaignStatus) || localCampaign.status
                   );
-                  if (useSupabaseBackend && backendState.assets?.length) {
-                    try {
-                      await mirrorSupabaseAssets(repo, localCampaign, backendState.assets);
-                    } catch (mirrorErr) {
-                      console.warn(`[SSE] asset mirror failed for campaign ${campaignId}:`, mirrorErr);
-                    }
-                  }
                   const updated = await repo.getCampaign(user.id, campaignId);
                   if (updated) {
                     localCampaign = updated;
@@ -154,9 +139,6 @@ export async function GET(
                   controller.close();
                 } catch {}
                 return;
-              }
-              if (useSupabaseBackend) {
-                console.warn(`[SSE] Supabase poll failed for campaign ${campaignId}:`, err);
               }
             }
 

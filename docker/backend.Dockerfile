@@ -12,17 +12,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy dependency files
-COPY pyproject.toml .
+# Copy the application code (pip install needs the package sources)
+COPY . .
 
 # Install dependencies using pip
 RUN pip install --no-cache-dir .
 
 # Install Playwright and chromium browser + system dependencies
 RUN playwright install chromium --with-deps
-
-# Copy the application code
-COPY . .
 
 EXPOSE 8080
 
